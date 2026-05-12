@@ -5,3 +5,5 @@ langchain
 langgraph
 langchain-aws
 boto3
+mcp
+langchain-mcp-adapters
