@@ -1,31 +1,72 @@
-from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import PlainTextResponse, JSONResponse
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 import os
-import json
+import sys
+import asyncio
 from dotenv import load_dotenv
+
+# Ensure backend paths are reachable
+sys.path.append(os.path.abspath(os.path.dirname(__file__)))
+from backend.agents.supervisor_router.router import supervisor_agent
+from langchain_core.messages import HumanMessage
 
 load_dotenv()
 
 app = FastAPI()
 
-VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN", "my-secret-token")
+# Add CORS middleware to allow Vite frontend to communicate
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-@app.get("/webhook")
-async def verify_webhook(request: Request):
-    mode = request.query_params.get("hub.mode")
-    token = request.query_params.get("hub.verify_token")
-    challenge = request.query_params.get("hub.challenge")
+class ChatRequest(BaseModel):
+    message: str
+    email: str = "N/A" # Simulating the logged-in user
 
-    if mode == "subscribe" and token == VERIFY_TOKEN:
-        return PlainTextResponse(challenge or "")
+@app.get("/")
+def root():
+    return {"status": "online", "service": "Customer Service AI Backend"}
 
-    raise HTTPException(status_code=403, detail="Verification failed")
+@app.post("/api/chat")
+async def chat(req: ChatRequest):
+    """
+    Primary chat endpoint for the custom frontend.
+    Routes incoming customer queries to the Supervisor Agent.
+    """
+    try:
+        # Ensure ProactorEventLoop for async subagents on Windows
+        if sys.platform == "win32":
+            if not isinstance(asyncio.get_event_loop_policy(), asyncio.WindowsProactorEventLoopPolicy):
+                asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+                
+        # Currently, the order_tracking_agent only accepts the raw query string and fetches directly via order_id.
+        # But we pass the email context to the supervisor in case future tools need it.
+        config = {
+            "configurable": {
+                "user_email": req.email,
+                "thread_id": "user_session_1" # Hardcoded for now, normally dynamically generated
+            }
+        }
+        
+        # Invoke supervisor agent
+        response = await supervisor_agent.ainvoke(
+            {"messages": [HumanMessage(content=req.message)]},
+            config=config
+        )
+        
+        # Extract final response from list of messages
+        reply = response["messages"][-1].content
+        return {"reply": reply}
+        
+    except Exception as e:
+        print(f"Error in chat endpoint: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
-@app.post("/webhook")
-async def receive_webhook(request: Request):
-    body = await request.json()
-
-    with open("messages.txt", "a", encoding="utf-8") as f:
-        f.write(json.dumps(body, ensure_ascii=False) + "\n")
-
-    return JSONResponse({"status": "ok"})
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
