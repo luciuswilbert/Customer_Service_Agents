@@ -1,9 +1,7 @@
-fastapi
-uvicorn
+openai
 python-dotenv
 langchain
-langgraph
-langchain-aws
-boto3
+langchain-openai
+langchain-community
+tavily-python
 mcp
-langchain-mcp-adapters
