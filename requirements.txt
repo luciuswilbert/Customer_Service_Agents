@@ -4,4 +4,3 @@ langchain
 langchain-openai
 langchain-community
 tavily-python
-mcp
