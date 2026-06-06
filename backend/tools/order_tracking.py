@@ -17,26 +17,27 @@ def _load_orders(filepath: Path) -> list[dict]:
 
 
 @tool
-def check_order_status(order_id: str) -> str:
-    """Check the status and expected arrival of an order given its order ID."""
+def check_order_status(order_id: str, username: str) -> str:
+    """Check the status and expected arrival of an order given its order ID and the logged-in username."""
     orders = _load_orders(ORDERS_FILE)
 
     if not orders:
         return "Error: Could not load orders database. File not found."
 
-    # Normalize input to strip leading zeros or whitespace for flexible matching
     order_id_clean = order_id.strip().lstrip("0")
 
     for order in orders:
         if order["order_id"].strip().lstrip("0") == order_id_clean:
-            username = order["username"].strip()
+            owner = order["username"].strip()
+            if owner.lower() != username.strip().lower():
+                return f"You do not have an order with ID: {order_id}."
             status = order["status"].strip()
             arrival = order["expected_arrival"].strip().replace("_", " ")
             return (
                 f"Order ID: {order['order_id'].strip()}\n"
-                f"Owner: {username}\n"
+                f"Owner: {owner}\n"
                 f"Status: {status}\n"
                 f"Expected Arrival: {arrival}"
             )
 
-    return f"No order found with ID: {order_id}"
+    return f"No order found with ID: {order_id}."

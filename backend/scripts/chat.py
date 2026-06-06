@@ -17,41 +17,37 @@ from langchain.messages import HumanMessage
 from langchain.agents import create_agent
 from langgraph.checkpoint.memory import InMemorySaver
 
-from tools.web_search import web_search
 from tools.order_tracking import check_order_status
 
-from agents.web_agent import get_agent as get_web_agent
 from agents.order_tracking import get_agent as get_order_tracking_agent
 
 if not os.environ.get("OPENAI_API_KEY"):
     print("Error: OPENAI_API_KEY environment variable not set.")
     sys.exit(1)
 
-web_subagent = get_web_agent(tools=[web_search])
 order_subagent = get_order_tracking_agent(tools=[check_order_status])
 
-@tool
-def call_web_subagent(query: str) -> str:
-    """Call the web search subagent to find recent or current real-time information about news, events, and facts."""
-    response = web_subagent.invoke({"messages": [HumanMessage(content=query)]})
-    return response["messages"][-1].content
+def build_main_agent(username: str):
+    @tool
+    def order_tracking_subagent(query: str) -> str:
+        """Call the order tracking subagent to look up order status and expected arrival by order ID."""
+        response = order_subagent.invoke({"messages": [HumanMessage(content=f"{query} | logged_in_user: {username}")]})
+        return response["messages"][-1].content
 
-@tool
-def call_order_subagent(query: str) -> str:
-    """Call the order tracking subagent to look up order status and expected arrival by order ID."""
-    response = order_subagent.invoke({"messages": [HumanMessage(content=query)]})
-    return response["messages"][-1].content
+    return create_agent(
+        model="gpt-4o",
+        tools=[order_tracking_subagent],
+        checkpointer=InMemorySaver(),
+        system_prompt=(
+            f"You are a helpful orchestrator assistant. The currently logged-in user is '{username}'. "
+            "When the user asks about an order, ask them for the order ID if they haven't provided one, "
+            "then call the order tracking subagent passing the order ID. "
+            "Always pass the logged-in username so ownership can be verified."
+        )
+    )
 
-main_agent = create_agent(
-    model="gpt-4o",
-    tools=[call_web_subagent, call_order_subagent],
-    checkpointer=InMemorySaver(),
-    system_prompt="You are a helpful Customer Service. You need to help the customers and call the tools to get proper data whenever needed. Always follow up the users at the end."
-)
-
-def authenticate_user(users_file: str = "../database/credentials.txt") -> bool:
-    """Reads username/password from a CSV file and prompts the user to log in."""
-    # Load credentials from file
+def authenticate_user(users_file: str = "../database/credentials.txt"):
+    """Returns the logged-in username on success, or None on failure."""
     credentials = {}
     try:
         with open(users_file, newline="") as f:
@@ -60,9 +56,8 @@ def authenticate_user(users_file: str = "../database/credentials.txt") -> bool:
                 credentials[row["username"].strip()] = row["password"].strip()
     except FileNotFoundError:
         print(f"Error: '{users_file}' not found.")
-        return False
+        return None
 
-    # Allow up to 3 login attempts
     max_attempts = 3
     for attempt in range(1, max_attempts + 1):
         print(f"\n--- Login ({attempt}/{max_attempts}) ---")
@@ -71,15 +66,17 @@ def authenticate_user(users_file: str = "../database/credentials.txt") -> bool:
 
         if credentials.get(username) == password:
             print(f"\nWelcome, {username}!")
-            return True
+            return username
         else:
             print("Invalid username or password.")
 
     print("Too many failed attempts. Exiting.")
-    return False
+    return None
 
 def chat_loop():
-    print("Type 'exit', 'quit', or use Ctrl+C to end the conversation.")
+    print("\nHello! I'm your customer service assistant. Here's what I can help you with:")
+    print("  📦  Track your order          - Ask: 'Where is my order?' or 'Track order 001'")
+    print("\nType 'exit' or 'quit' to end the conversation.")
     print("-" * 30)
     
     # Configure unique thread id for this conversation session
@@ -116,7 +113,9 @@ def chat_loop():
             print(f"\nError: {e}")
 
 if __name__ == "__main__":
-    if authenticate_user():
+    username = authenticate_user()
+    if username:
+        main_agent = build_main_agent(username)
         chat_loop()
     else:
         sys.exit(1)
