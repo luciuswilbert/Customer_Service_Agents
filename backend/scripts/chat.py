@@ -18,14 +18,17 @@ from langchain.agents import create_agent
 from langgraph.checkpoint.memory import InMemorySaver
 
 from tools.order_tracking import check_order_status
+from tools.cancel_order import cancel_order
 
 from agents.order_tracking import get_agent as get_order_tracking_agent
+from agents.cancel_order import get_agent as get_cancel_order_agent
 
 if not os.environ.get("OPENAI_API_KEY"):
     print("Error: OPENAI_API_KEY environment variable not set.")
     sys.exit(1)
 
 order_subagent = get_order_tracking_agent(tools=[check_order_status])
+cancel_subagent = get_cancel_order_agent(tools=[cancel_order])
 
 def build_main_agent(username: str):
     @tool
@@ -34,14 +37,22 @@ def build_main_agent(username: str):
         response = order_subagent.invoke({"messages": [HumanMessage(content=f"{query} | logged_in_user: {username}")]})
         return response["messages"][-1].content
 
+    @tool
+    def cancel_order_subagent(query: str) -> str:
+        """Call the cancel order subagent to cancel an order by order ID. Only packaged orders can be cancelled; shipped orders cannot."""
+        response = cancel_subagent.invoke({"messages": [HumanMessage(content=f"{query} | logged_in_user: {username}")]})
+        return response["messages"][-1].content
+
     return create_agent(
         model="gpt-4o",
-        tools=[order_tracking_subagent],
+        tools=[order_tracking_subagent, cancel_order_subagent],
         checkpointer=InMemorySaver(),
         system_prompt=(
             f"You are a helpful orchestrator assistant. The currently logged-in user is '{username}'. "
             "When the user asks about an order, ask them for the order ID if they haven't provided one, "
             "then call the order tracking subagent passing the order ID. "
+            "When the user wants to cancel an order, ask them for the order ID if they haven't provided one, "
+            "then call the cancel order subagent passing the order ID. "
             "Always pass the logged-in username so ownership can be verified."
         )
     )
@@ -76,6 +87,7 @@ def authenticate_user(users_file: str = "../database/credentials.txt"):
 def chat_loop():
     print("\nHello! I'm your customer service assistant. Here's what I can help you with:")
     print("  📦  Track your order          - Ask: 'Where is my order?' or 'Track order 001'")
+    print("  ❌  Cancel your order         - Ask: 'Cancel my order' or 'Cancel order 003'")
     print("\nType 'exit' or 'quit' to end the conversation.")
     print("-" * 30)
     
