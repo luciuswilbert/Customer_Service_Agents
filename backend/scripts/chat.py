@@ -19,9 +19,11 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from tools.order_tracking import check_order_status
 from tools.cancel_order import cancel_order
+from tools.refund import request_refund
 
 from agents.order_tracking import get_agent as get_order_tracking_agent
 from agents.cancel_order import get_agent as get_cancel_order_agent
+from agents.refund import get_agent as get_refund_agent
 
 if not os.environ.get("OPENAI_API_KEY"):
     print("Error: OPENAI_API_KEY environment variable not set.")
@@ -29,6 +31,7 @@ if not os.environ.get("OPENAI_API_KEY"):
 
 order_subagent = get_order_tracking_agent(tools=[check_order_status])
 cancel_subagent = get_cancel_order_agent(tools=[cancel_order])
+refund_subagent = get_refund_agent(tools=[request_refund])
 
 def build_main_agent(username: str):
     @tool
@@ -43,9 +46,15 @@ def build_main_agent(username: str):
         response = cancel_subagent.invoke({"messages": [HumanMessage(content=f"{query} | logged_in_user: {username}")]})
         return response["messages"][-1].content
 
+    @tool
+    def refund_subagent_tool(query: str) -> str:
+        """Call the refund subagent to request a refund for an order by order ID. Only shipped orders are eligible for refunds."""
+        response = refund_subagent.invoke({"messages": [HumanMessage(content=f"{query} | logged_in_user: {username}")]})
+        return response["messages"][-1].content
+
     return create_agent(
         model="gpt-4o",
-        tools=[order_tracking_subagent, cancel_order_subagent],
+        tools=[order_tracking_subagent, cancel_order_subagent, refund_subagent_tool],
         checkpointer=InMemorySaver(),
         system_prompt=(
             f"You are a helpful orchestrator assistant. The currently logged-in user is '{username}'. "
@@ -53,6 +62,8 @@ def build_main_agent(username: str):
             "then call the order tracking subagent passing the order ID. "
             "When the user wants to cancel an order, ask them for the order ID if they haven't provided one, "
             "then call the cancel order subagent passing the order ID. "
+            "When the user wants to request a refund, ask them for the order ID and reason if not provided, "
+            "then call the refund subagent passing the order ID and reason. "
             "Always pass the logged-in username so ownership can be verified."
         )
     )
@@ -88,6 +99,7 @@ def chat_loop():
     print("\nHello! I'm your customer service assistant. Here's what I can help you with:")
     print("  📦  Track your order          - Ask: 'Where is my order?' or 'Track order 001'")
     print("  ❌  Cancel your order         - Ask: 'Cancel my order' or 'Cancel order 003'")
+    print("  💰  Request a refund          - Ask: 'I want a refund' or 'Refund order 002'")
     print("\nType 'exit' or 'quit' to end the conversation.")
     print("-" * 30)
     
