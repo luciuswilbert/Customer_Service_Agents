@@ -18,17 +18,17 @@ from langchain.agents import create_agent
 from langgraph.checkpoint.memory import InMemorySaver
 
 from tools.web_search import web_search
-from tools.math_tools import square_root, square
+from tools.order_tracking import check_order_status
 
 from agents.web_agent import get_agent as get_web_agent
-from agents.math_agent import get_agent as get_math_agent
+from agents.order_tracking import get_agent as get_order_tracking_agent
 
 if not os.environ.get("OPENAI_API_KEY"):
     print("Error: OPENAI_API_KEY environment variable not set.")
     sys.exit(1)
 
 web_subagent = get_web_agent(tools=[web_search])
-math_subagent = get_math_agent(tools=[square_root, square])
+order_subagent = get_order_tracking_agent(tools=[check_order_status])
 
 @tool
 def call_web_subagent(query: str) -> str:
@@ -37,16 +37,16 @@ def call_web_subagent(query: str) -> str:
     return response["messages"][-1].content
 
 @tool
-def call_math_subagent(instruction: str) -> str:
-    """Call the mathematical subagent to calculate squares or square roots of numbers."""
-    response = math_subagent.invoke({"messages": [HumanMessage(content=instruction)]})
+def call_order_subagent(query: str) -> str:
+    """Call the order tracking subagent to look up order status and expected arrival by order ID."""
+    response = order_subagent.invoke({"messages": [HumanMessage(content=query)]})
     return response["messages"][-1].content
 
 main_agent = create_agent(
     model="gpt-4o",
-    tools=[call_web_subagent, call_math_subagent],
+    tools=[call_web_subagent, call_order_subagent],
     checkpointer=InMemorySaver(),
-    system_prompt="You are a helpful orchestrator assistant. You determine whether to handle questions yourself or call your specialized subagents (web or math) to complete complex tasks."
+    system_prompt="You are a helpful Customer Service. You need to help the customers and call the tools to get proper data whenever needed. Always follow up the users at the end."
 )
 
 def authenticate_user(users_file: str = "../database/credentials.txt") -> bool:
@@ -79,7 +79,6 @@ def authenticate_user(users_file: str = "../database/credentials.txt") -> bool:
     return False
 
 def chat_loop():
-    print("--- Multi-Agent Supervisor Terminal Chat (Streaming) ---")
     print("Type 'exit', 'quit', or use Ctrl+C to end the conversation.")
     print("-" * 30)
     
