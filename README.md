@@ -53,7 +53,7 @@ Customer_Service_Agents/
 │   │   ├── index.css
 │   │   └── components/    # CustomerChat, CustomerOrders, StaffDashboard, LoginModal
 │   └── package.json
-├── Question3_Agentic_AI_Report.md  # Comprehensive research, architecture & QA report
+├── DOCUMENTATION.md        # Comprehensive research, architecture & QA report
 ├── requirements.txt       # Python dependencies
 └── README.md
 ```
