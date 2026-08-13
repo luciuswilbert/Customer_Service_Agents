@@ -20,10 +20,15 @@ from langgraph.checkpoint.memory import InMemorySaver
 from tools.order_tracking import check_order_status
 from tools.cancel_order import cancel_order
 from tools.refund import request_refund
+from tools.escalation import escalate_support_case
+from tools.staff_actions import staff_review_refund, staff_resolve_case, staff_post_message
 
 from agents.order_tracking import get_agent as get_order_tracking_agent
 from agents.cancel_order import get_agent as get_cancel_order_agent
 from agents.refund import get_agent as get_refund_agent
+from agents.staff_copilot import get_agent as get_staff_copilot_agent
+
+from database.db import get_connection
 
 if not os.environ.get("OPENAI_API_KEY"):
     print("Error: OPENAI_API_KEY environment variable not set.")
@@ -33,7 +38,7 @@ order_subagent = get_order_tracking_agent(tools=[check_order_status])
 cancel_subagent = get_cancel_order_agent(tools=[cancel_order])
 refund_subagent = get_refund_agent(tools=[request_refund])
 
-def build_main_agent(username: str):
+def build_customer_agent(username: str):
     @tool
     def order_tracking_subagent(query: str) -> str:
         """Call the order tracking subagent to look up order status and expected arrival by order ID."""
@@ -52,26 +57,31 @@ def build_main_agent(username: str):
         response = refund_subagent.invoke({"messages": [HumanMessage(content=f"{query} | logged_in_user: {username}")]})
         return response["messages"][-1].content
 
+    @tool
+    def escalate_tool(intent: str, summary: str, initial_message: str = "") -> str:
+        """Call this tool when the customer wants to escalate an issue, speak to human support, or express strong complaint."""
+        return escalate_support_case.invoke({
+            "username": username,
+            "intent": intent,
+            "summary": summary,
+            "initial_message": initial_message
+        })
+
     return create_agent(
         model="gpt-4o",
-        tools=[order_tracking_subagent, cancel_order_subagent, refund_subagent_tool],
+        tools=[order_tracking_subagent, cancel_order_subagent, refund_subagent_tool, escalate_tool],
         checkpointer=InMemorySaver(),
         system_prompt=(
-            f"You are a helpful orchestrator assistant. The currently logged-in user is '{username}'. "
-            "When the user asks about an order, ask them for the order ID if they haven't provided one, "
-            "then call the order tracking subagent passing the order ID. "
-            "When the user wants to cancel an order, ask them for the order ID if they haven't provided one, "
-            "then call the cancel order subagent passing the order ID. "
-            "When the user wants to request a refund, ask them for the order ID and reason if not provided, "
-            "then call the refund subagent passing the order ID and reason. "
-            "Always pass the logged-in username so ownership can be verified."
+            f"You are a helpful customer service assistant. The currently logged-in user is '{username}'. "
+            "When the user asks about an order, ask for the order ID if needed and call the order tracking subagent. "
+            "When the user wants to cancel an order, call the cancel order subagent. "
+            "When the user requests a refund, call the refund subagent. "
+            "If the user asks for a human, expresses strong dissatisfaction, or has a complex issue, call `escalate_tool` to create a support case ticket."
         )
     )
 
-from database.db import get_connection
-
 def authenticate_user():
-    """Returns the logged-in username on success, or None on failure."""
+    """Returns tuple (username, role) on success, or (None, None) on failure."""
     max_attempts = 3
     for attempt in range(1, max_attempts + 1):
         print(f"\n--- Login ({attempt}/{max_attempts}) ---")
@@ -81,31 +91,54 @@ def authenticate_user():
         try:
             conn = get_connection()
             cursor = conn.cursor()
-            cursor.execute("SELECT password FROM users WHERE LOWER(username) = LOWER(?)", (username,))
+            cursor.execute("SELECT username, password, role FROM users WHERE LOWER(username) = LOWER(?)", (username,))
             row = cursor.fetchone()
             conn.close()
 
             if row and row["password"] == password:
-                print(f"\nWelcome, {username}!")
-                return username
+                db_username = row["username"]
+                role = row["role"]
+                print(f"\nWelcome, {db_username}! (Role: {role.upper()})")
+                return db_username, role
             else:
                 print("Invalid username or password.")
         except Exception as e:
             print(f"Database error during authentication: {e}")
 
     print("Too many failed attempts. Exiting.")
-    return None
+    return None, None
 
 
-def chat_loop():
+def display_escalated_cases():
+    """Helper to display active escalated support cases for staff."""
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM support_cases ORDER BY created_at DESC")
+        rows = cursor.fetchall()
+        conn.close()
+
+        print("\n--- ACTIVE SUPPORT CASES ---")
+        if not rows:
+            print("  (No active support cases found)")
+        else:
+            for r in rows:
+                print(f"  📌 Case ID: {r['case_id']} | User: {r['username']} | Intent: {r['intent']} | Status: {r['status']}")
+                print(f"     Summary: {r['summary']} | Created: {r['created_at']}")
+        print("-" * 50)
+    except Exception as e:
+        print(f"Error fetching cases: {e}")
+
+
+def customer_chat_loop(agent, username: str):
     print("\nHello! I'm your customer service assistant. Here's what I can help you with:")
     print("  📦  Track your order          - Ask: 'Where is my order?' or 'Track order 001'")
-    print("  ❌  Cancel your order         - Ask: 'Cancel my order' or 'Cancel order 003'")
-    print("  💰  Request a refund          - Ask: 'I want a refund' or 'Refund order 002'")
+    print("  ❌  Cancel your order         - Ask: 'Cancel my order' or 'Cancel order 001'")
+    print("  💰  Request a refund          - Ask: 'I want a refund for order 002'")
+    print("  👨‍💼  Human Escalation        - Ask: 'I want to talk to human support'")
     print("\nType 'exit' or 'quit' to end the conversation.")
-    print("-" * 30)
+    print("-" * 50)
     
-    # Configure unique thread id for this conversation session
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
     
     while True:
@@ -120,17 +153,15 @@ def chat_loop():
             
             print("\nAI: ", end="", flush=True)
             
-            # Stream messages token-by-token from the MAIN orchestrator agent
-            for chunk, metadata in main_agent.stream(
+            for chunk, metadata in agent.stream(
                 {"messages": [HumanMessage(content=user_input)]},
                 config=config,
                 stream_mode="messages"
             ):
-                # Filter and print conversational response text from the main agent
                 if "AIMessage" in chunk.__class__.__name__ and chunk.content:
                     print(chunk.content, end="", flush=True)
                 
-            print() # Print final newline at end of the stream
+            print()
             
         except KeyboardInterrupt:
             print("\nGoodbye!")
@@ -138,10 +169,64 @@ def chat_loop():
         except Exception as e:
             print(f"\nError: {e}")
 
+
+def staff_chat_loop(staff_username: str):
+    display_escalated_cases()
+    staff_agent = get_staff_copilot_agent(tools=[staff_review_refund, staff_resolve_case, staff_post_message])
+    
+    print("\n🛠️ STAFF AI CO-PILOT ASSISTANT READY.")
+    print("Commands you can give to your AI Co-Pilot:")
+    print("  ✅ Approve refund : 'Approve refund for order 002 under case CASE-XXXXXX'")
+    print("  ❌ Reject refund  : 'Reject refund for order 001 under case CASE-XXXXXX because item was damaged by user'")
+    print("  🔒 Resolve ticket : 'Close case CASE-XXXXXX with note: Issue solved'")
+    print("  📋 View cases     : Type 'cases' to refresh list")
+    print("\nType 'exit' or 'quit' to exit.")
+    print("-" * 50)
+
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+
+    while True:
+        try:
+            user_input = input("\nStaff Co-Pilot > ")
+            if user_input.strip().lower() in ["exit", "quit"]:
+                print("Goodbye Staff!")
+                break
+
+            if user_input.strip().lower() == "cases":
+                display_escalated_cases()
+                continue
+
+            if not user_input.strip():
+                continue
+
+            prompt = f"Staff user '{staff_username}': {user_input}"
+            print("\nCo-Pilot Execution: ", end="", flush=True)
+
+            for chunk, metadata in staff_agent.stream(
+                {"messages": [HumanMessage(content=prompt)]},
+                config=config,
+                stream_mode="messages"
+            ):
+                if "AIMessage" in chunk.__class__.__name__ and chunk.content:
+                    print(chunk.content, end="", flush=True)
+
+            print()
+
+        except KeyboardInterrupt:
+            print("\nGoodbye Staff!")
+            break
+        except Exception as e:
+            print(f"\nError: {e}")
+
+
 if __name__ == "__main__":
-    username = authenticate_user()
+    username, role = authenticate_user()
     if username:
-        main_agent = build_main_agent(username)
-        chat_loop()
+        if role.lower() == "staff":
+            staff_chat_loop(username)
+        else:
+            cust_agent = build_customer_agent(username)
+            customer_chat_loop(cust_agent, username)
     else:
         sys.exit(1)
+

@@ -32,9 +32,17 @@ def init_db():
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS users (
         username TEXT PRIMARY KEY,
-        password TEXT NOT NULL
+        password TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'customer'
     );
     """)
+
+    # Ensure role column exists for existing installations
+    cursor.execute("PRAGMA table_info(users);")
+    user_columns = [row["name"] for row in cursor.fetchall()]
+    if "role" not in user_columns:
+        cursor.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'customer';")
+
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS orders (
@@ -59,6 +67,31 @@ def init_db():
     );
     """)
 
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS support_cases (
+        case_id TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        intent TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'OPEN',
+        summary TEXT,
+        assigned_staff TEXT,
+        created_at TEXT NOT NULL,
+        resolved_at TEXT,
+        FOREIGN KEY (username) REFERENCES users (username) ON DELETE CASCADE
+    );
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS chat_history (
+        message_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        case_id TEXT NOT NULL,
+        sender TEXT NOT NULL,
+        content TEXT NOT NULL,
+        timestamp TEXT NOT NULL,
+        FOREIGN KEY (case_id) REFERENCES support_cases (case_id) ON DELETE CASCADE
+    );
+    """)
+
     conn.commit()
 
     # 2. Seed Users from credentials.txt
@@ -69,9 +102,14 @@ def init_db():
                 username = row["username"].strip()
                 password = row["password"].strip()
                 cursor.execute(
-                    "INSERT OR REPLACE INTO users (username, password) VALUES (?, ?)",
+                    "INSERT OR REPLACE INTO users (username, password, role) VALUES (?, ?, 'customer')",
                     (username, password)
                 )
+
+    # Seed Staff user account
+    cursor.execute(
+        "INSERT OR REPLACE INTO users (username, password, role) VALUES ('staff', 'staff123', 'staff')"
+    )
 
     # 3. Seed Orders from orders.txt
     if ORDERS_FILE.exists():
@@ -111,3 +149,4 @@ def init_db():
 
 if __name__ == "__main__":
     init_db()
+
