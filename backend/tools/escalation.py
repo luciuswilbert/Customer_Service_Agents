@@ -16,8 +16,17 @@ from database.db import get_connection
 def escalate_support_case(username: str, intent: str, summary: str, initial_message: str = "") -> str:
     """
     Escalate an unresolved issue or complaint to human support.
-    Creates a new support ticket in the database and logs the initial customer message.
+    Requires sufficient details (Order ID and clear description of the issue) in summary or initial_message.
     """
+    msg_content = initial_message.strip() if initial_message.strip() else summary.strip()
+
+    # Information completeness check
+    if len(msg_content) < 15 or msg_content.lower() in ["user requested human", "human support", "talk to human", "escalate"]:
+        return (
+            "INSUFFICIENT_INFORMATION: Before I escalate your ticket to human support, please provide your Order ID "
+            "and a clear description of the issue so our staff team has enough information to assist you."
+        )
+
     case_num = str(uuid.uuid4())[:6].upper()
     case_id = f"CASE-{case_num}"
     created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -35,8 +44,7 @@ def escalate_support_case(username: str, intent: str, summary: str, initial_mess
             (case_id, username.strip(), intent.strip(), summary.strip(), created_at)
         )
 
-        # 2. Log initial message to chat history if provided
-        msg_content = initial_message.strip() if initial_message.strip() else summary.strip()
+        # 2. Log initial message to chat history
         cursor.execute(
             """
             INSERT INTO chat_history (case_id, sender, content, timestamp)
@@ -58,3 +66,4 @@ def escalate_support_case(username: str, intent: str, summary: str, initial_mess
 
     except Exception as e:
         return f"Error escalating support case: {e}"
+
