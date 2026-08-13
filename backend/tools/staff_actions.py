@@ -83,14 +83,31 @@ def staff_review_refund(case_id: str, order_id: str, staff_username: str, decisi
             result_status = "APPROVED"
 
         else:  # REJECT
-            # Update or insert refund status as 'rejected'
+            # Check if a refund record actually exists before rejecting
             cursor.execute("SELECT * FROM refunds WHERE order_id = ?", (order_id_clean,))
             refund_row = cursor.fetchone()
-            if refund_row:
-                cursor.execute(
-                    "UPDATE refunds SET status = 'rejected' WHERE order_id = ?",
-                    (order_id_clean,)
+            if not refund_row:
+                # Also check order status — packaged orders are not refundable
+                cursor.execute("SELECT status FROM orders WHERE order_id = ?", (order_id_clean,))
+                order_status_row = cursor.fetchone()
+                order_status = order_status_row["status"] if order_status_row else "unknown"
+                conn.close()
+                if order_status == "packaged":
+                    return (
+                        f"Cannot reject refund for Order '{order_id_clean}': "
+                        f"This order is still PACKAGED and is not eligible for a refund. "
+                        f"If the customer wants to cancel it, use the cancellation flow instead."
+                    )
+                return (
+                    f"Cannot reject refund for Order '{order_id_clean}': "
+                    f"No refund request exists for this order. "
+                    f"The customer has not submitted a refund request yet."
                 )
+
+            cursor.execute(
+                "UPDATE refunds SET status = 'rejected' WHERE order_id = ?",
+                (order_id_clean,)
+            )
 
             staff_msg = f"[STAFF DECISION: REFUND REJECTED] {reason_or_note.strip()}"
             result_status = "REJECTED"

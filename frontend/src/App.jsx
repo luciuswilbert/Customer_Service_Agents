@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Home, MessageSquare, Shield, LogOut } from 'lucide-react';
+import { Home, MessageSquare, Shield, LogOut, Ticket } from 'lucide-react';
 
 import LoginModal from './components/LoginModal';
 import CustomerChat from './components/CustomerChat';
 import CustomerOrders from './components/CustomerOrders';
+import CustomerCases from './components/CustomerCases';
 import StaffDashboard from './components/StaffDashboard';
 
 export default function App() {
@@ -57,6 +58,14 @@ export default function App() {
                   <MessageSquare size={18} /> AI Support Chat
                 </button>
               </li>
+              <li>
+                <button
+                  className={`nav-item ${activeTab === 'cases' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('cases')}
+                >
+                  <Ticket size={18} /> My Cases
+                </button>
+              </li>
             </>
           )}
 
@@ -98,6 +107,7 @@ export default function App() {
         <div className="page-content">
           {activeTab === 'orders' && <CustomerOrders username={user.username} />}
           {activeTab === 'chat' && <CustomerChat username={user.username} />}
+          {activeTab === 'cases' && <CustomerCases username={user.username} />}
           {activeTab === 'staff' && <StaffDashboard staffUsername={user.username} />}
         </div>
       </main>

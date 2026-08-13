@@ -63,7 +63,7 @@ export default function CustomerOrders({ username }) {
                 </div>
                 <div>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    Arrival: {o.expected_arrival.trim().split(/\s+/)[0].replace('_', ' ')}
+                    Arrival: {o.expected_arrival.trim().replace(/_/g, ' ')}
                   </div>
 
                 </div>

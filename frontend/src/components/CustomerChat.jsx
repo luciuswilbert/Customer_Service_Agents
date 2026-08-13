@@ -7,7 +7,14 @@ export default function CustomerChat({ username }) {
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [threadId, setThreadId] = useState(() => `session-${username}-${Date.now()}`);
+  const [threadId, setThreadId] = useState(() => {
+    const key = `thread_id_${username}`;
+    const existing = sessionStorage.getItem(key);
+    if (existing) return existing;
+    const newId = `session-${username}-${Date.now()}`;
+    sessionStorage.setItem(key, newId);
+    return newId;
+  });
 
 
   const sendMessage = async (textToSend) => {

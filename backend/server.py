@@ -122,7 +122,8 @@ def get_customer_agent(username: str):
             "   - When the customer asks for human support, requests escalation, or has an unresolvable complaint:\n"
             "   - Check if the customer has provided an Order ID AND a clear description of the issue.\n"
             "   - If ANY details are missing (e.g. no order ID or no issue description provided yet), DO NOT call escalate_tool immediately. Ask the customer politely to provide their Order ID and a description of the issue FIRST so our staff team has full context.\n"
-            "   - Only call `escalate_tool` once Order ID and issue details are available.\n\n"
+            "   - Only call `escalate_tool` once Order ID and issue details are available.\n"
+            "   - CRITICAL FOR ESCALATION: The `summary` argument MUST explicitly mention the order ID in the format 'Customer order [ID] ...' (e.g. 'Customer order 002 arrived defective and customer requests human review'). Never write a vague summary without the order ID.\n\n"
             "CRITICAL: Always remember order IDs, reasons, and facts mentioned earlier in the conversation history."
         )
     )
@@ -165,6 +166,29 @@ def get_user_orders(username: str):
 
         orders = [dict(r) for r in rows]
         return {"orders": orders}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/customer/cases/{username}")
+def get_customer_cases(username: str):
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT * FROM support_cases WHERE LOWER(username) = LOWER(?) ORDER BY created_at DESC",
+            (username.strip(),)
+        )
+        cases = [dict(r) for r in cursor.fetchall()]
+
+        for case in cases:
+            cursor.execute(
+                "SELECT sender, content, timestamp FROM chat_history WHERE case_id = ? ORDER BY message_id ASC",
+                (case["case_id"],)
+            )
+            case["messages"] = [dict(r) for r in cursor.fetchall()]
+
+        conn.close()
+        return {"cases": cases}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

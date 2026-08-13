@@ -1,6 +1,0 @@
-username,order_id,status,expected_arrival
-lucius,001,packaged,7_days
-jesslyn,002,shipped,3_days
-lucius,003,cancelled,6_days
-lucius,004,cancelled,5_days
-lucius,005,refund,2_days

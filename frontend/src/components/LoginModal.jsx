@@ -102,13 +102,20 @@ export default function LoginModal({ onLoginSuccess }) {
 
         <div style={{ marginTop: '24px', paddingTop: '16px', borderTop: '1px solid var(--border-subtle)' }}>
           <p style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '8px' }}>Demo Quick Login:</p>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button
               onClick={() => quickSelect('lucius', '123')}
               className="filter-pill"
               style={{ fontSize: '12px', padding: '6px 12px' }}
             >
               👤 Customer (lucius)
+            </button>
+            <button
+              onClick={() => quickSelect('jesslyn', '123')}
+              className="filter-pill"
+              style={{ fontSize: '12px', padding: '6px 12px' }}
+            >
+              👤 Customer (jesslyn)
             </button>
             <button
               onClick={() => quickSelect('staff', 'staff123')}

@@ -6,18 +6,20 @@ An autonomous, dual-sided Agentic AI system built with **LangChain**, **LangGrap
 
 ## 🌟 Core System Features
 
-- **End-User Customer Support Agent**:
-  - **Order Tracking**: Queries real-time status and expected arrival date by order ID.
-  - **Order Cancellation**: Validates status and allows cancellation of `packaged` orders.
-  - **Refund Requests**: Handles refund submissions for `shipped` orders with reason capture.
-  - **Human Escalation**: Escalates complex complaints to human staff, logging full chat transcripts.
-  - **Authorization Guard**: Validates customer ownership so users cannot inspect or modify other customers' orders.
-- **Staff AI Co-Pilot Agent**:
-  - **Natural Language Decision Execution**: Back-office staff can instruct the AI (e.g. *"Approve refund for order 002 under case CASE-101"*) to perform atomic database updates.
-  - **Case & Transcript Review**: Displays escalated cases with transcript history.
-- **Modern UI & REST API Gateway**:
-  - **FastAPI**: REST endpoints for authentication, order queries, chat streaming, and staff actions.
-  - **React + Vite Frontend**: Clean light-slate dashboard matching the minimalist VestraS design aesthetic with pill navigation, order status badges, chat interface, and modal drawer history.
+### 👤 Customer Portal
+- **My Orders** — View all orders with real-time status badges (Packaged / Shipped / Cancelled / Refund) and refund decision outcome (Approved / Rejected).
+- **AI Support Chat** — Conversational AI agent handling:
+  - Order status lookup
+  - Order cancellation (packaged orders only)
+  - Refund requests (shipped orders only)
+  - Human escalation to support staff
+- **My Cases** — View all escalated support cases, expand full message threads, and see staff replies in real time. Unresolved cases with staff activity show a 🔔 notification badge.
+
+### 🛡️ Staff Dashboard
+- **Escalated Tickets Queue** — Browse all open and resolved customer support cases.
+- **Transcript Inspector** — View the full customer ↔ staff message thread per case.
+- **Quick Refund Actions** — One-click Approve / Reject buttons auto-scoped to the selected case's order.
+- **Staff AI Co-Pilot** — Select any case and type plain English instructions (e.g. *"Approve the refund — defect confirmed"*). The Co-Pilot automatically injects the case ID, order ID, and customer name into the command — no typing of IDs required.
 
 ---
 
@@ -31,9 +33,9 @@ Customer_Service_Agents/
 │   │   ├── cancel_order.py
 │   │   ├── refund.py
 │   │   └── staff_copilot.py
-│   ├── database/          # SQLite connection helper, database init & seed scripts
+│   ├── database/          # SQLite connection helper & self-contained seed script
 │   │   ├── db.py
-│   │   ├── init_db.py
+│   │   ├── init_db.py     # ← Edit SEED_USERS / SEED_ORDERS here to change demo data
 │   │   └── customer_service.db
 │   ├── tools/             # Deterministic Python @tool wrappers for SQLite DB CRUD
 │   │   ├── order_tracking.py
@@ -51,9 +53,14 @@ Customer_Service_Agents/
 │   ├── src/
 │   │   ├── App.jsx
 │   │   ├── index.css
-│   │   └── components/    # CustomerChat, CustomerOrders, StaffDashboard, LoginModal
+│   │   └── components/
+│   │       ├── LoginModal.jsx       # Demo quick login (lucius / jesslyn / staff)
+│   │       ├── CustomerOrders.jsx   # My Orders tab with refund status badges
+│   │       ├── CustomerChat.jsx     # AI Support Chat with persistent session memory
+│   │       ├── CustomerCases.jsx    # My Cases tab — view staff replies & case status
+│   │       └── StaffDashboard.jsx   # Staff ticket queue, transcript viewer & Co-Pilot
 │   └── package.json
-├── DOCUMENTATION.md        # Comprehensive research, architecture & QA report
+├── DOCUMENTATION.md       # Comprehensive research, architecture & QA report
 ├── requirements.txt       # Python dependencies
 └── README.md
 ```
@@ -85,42 +92,61 @@ Customer_Service_Agents/
    ```bash
    python backend/database/init_db.py
    ```
+   > Seed data (users & orders) is hardcoded directly in `init_db.py` under `SEED_USERS` and `SEED_ORDERS`. Edit there to change demo data — no txt files needed.
 
 5. **Start FastAPI Backend Server**:
    ```bash
    python backend/server.py
    ```
-   The backend API will run on `http://127.0.0.1:8000`.
+   The backend API will run at `http://127.0.0.1:8000`.
 
 ---
 
 ### 2. Frontend Setup & Startup
 
-1. **Navigate to `frontend/` directory**:
-   ```bash
-   cd frontend
-   ```
-
-2. **Install Node.js Dependencies & Run Dev Server**:
-   ```bash
-   npm install
-   npm run dev
-   ```
-   Access the web interface at `http://localhost:5173`.
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Access the web interface at `http://localhost:5173`.
 
 ---
 
 ## 🧪 Quality Assurance & Automated Testing
 
-The project includes an automated **Pytest** test suite verifying tool primitives, authorization boundaries, database state mutations, escalation ticket creations, and Staff Co-Pilot agent trajectories.
-
 ```bash
-# Run pytest suite from project root
+# Run all 8 pytest tests from project root
 python -m pytest backend/tests/test_agentic_system.py
 ```
 
-### Credentials for Demo Testing
+Tests cover: tool primitives, authorization boundaries, DB state mutations, escalation ticket creation, and Staff Co-Pilot agent trajectory execution.
 
-- **Customer Demo User**: Username: `lucius` | Password: `123`
-- **Customer 2 Demo User**: Username: `jesslyn` | Password: `123`
-- **Staff Operations User**: Username: `staff` | Password: `staff123`
+---
+
+## 🔑 Demo Credentials
+
+| Account | Username | Password | Role |
+|---|---|---|---|
+| Customer 1 | `lucius` | `123` | Customer |
+| Customer 2 | `jesslyn` | `123` | Customer |
+| Staff | `staff` | `staff123` | Staff |
+
+---
+
+## 📋 Demo Test Scenarios
+
+### As `lucius` (Customer)
+| Step | Action | Expected |
+|---|---|---|
+| 1 | Chat: *"Cancel order 001"* | Agent cancels packaged order, badge → CANCELLED |
+| 2 | Chat: *"I want a refund for order 002, the item was defective"* | Agent submits refund request |
+| 3 | Chat: *"I need to speak to someone about order 002"* | Agent escalates, creates case |
+| 4 | Go to **My Cases** tab | See case status + staff reply thread |
+
+### As `staff` (Staff)
+| Step | Action | Expected |
+|---|---|---|
+| 1 | Click an escalated case | Transcript loads, Co-Pilot activates for that case |
+| 2 | Type: *"Approve the refund — defect confirmed"* | Co-Pilot auto-injects context, executes decision |
+| 3 | Refresh queue | Case shows RESOLVED |

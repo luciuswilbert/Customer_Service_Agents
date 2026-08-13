@@ -1,5 +1,4 @@
 import sys
-import csv
 import sqlite3
 from pathlib import Path
 
@@ -15,9 +14,32 @@ try:
 except ModuleNotFoundError:
     from db import DB_PATH, get_connection
 
-CREDENTIALS_FILE = BASE_DIR / "credentials.txt"
-ORDERS_FILE = BASE_DIR / "orders.txt"
-REFUNDS_FILE = BASE_DIR / "refunds.txt"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SEED DATA — Edit here to change demo users and orders
+# ─────────────────────────────────────────────────────────────────────────────
+
+SEED_USERS = [
+    # (username, password, role)
+    ("lucius",  "123",      "customer"),
+    ("jesslyn", "123",      "customer"),
+    ("staff",   "staff123", "staff"),
+]
+
+SEED_ORDERS = [
+    # (order_id, username, status, expected_arrival)
+    # lucius — 2 packaged (cancellable), 2 shipped (refundable)
+    ("001", "lucius",  "packaged", "Est. 18 Aug 2026"),
+    ("002", "lucius",  "shipped",  "Est. 15 Aug 2026"),
+    ("003", "lucius",  "packaged", "Est. 21 Aug 2026"),
+    ("004", "lucius",  "shipped",  "Est. 13 Aug 2026"),
+    # jesslyn — 2 packaged (cancellable), 1 shipped (refundable)
+    ("005", "jesslyn", "packaged", "Est. 17 Aug 2026"),
+    ("006", "jesslyn", "shipped",  "Est. 14 Aug 2026"),
+    ("007", "jesslyn", "packaged", "Est. 20 Aug 2026"),
+]
+
+# ─────────────────────────────────────────────────────────────────────────────
 
 
 def init_db():
@@ -28,7 +50,8 @@ def init_db():
     # Enable foreign keys
     cursor.execute("PRAGMA foreign_keys = ON;")
 
-    # 1. Create tables
+    # ── Create Tables ────────────────────────────────────────────────────────
+
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS users (
         username TEXT PRIMARY KEY,
@@ -37,12 +60,11 @@ def init_db():
     );
     """)
 
-    # Ensure role column exists for existing installations
+    # Migrate: add role column to existing installations if missing
     cursor.execute("PRAGMA table_info(users);")
     user_columns = [row["name"] for row in cursor.fetchall()]
     if "role" not in user_columns:
         cursor.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'customer';")
-
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS orders (
@@ -94,59 +116,29 @@ def init_db():
 
     conn.commit()
 
-    # 2. Seed Users from credentials.txt
-    if CREDENTIALS_FILE.exists():
-        with open(CREDENTIALS_FILE, newline="") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                username = row["username"].strip()
-                password = row["password"].strip()
-                cursor.execute(
-                    "INSERT OR REPLACE INTO users (username, password, role) VALUES (?, ?, 'customer')",
-                    (username, password)
-                )
+    # ── Wipe existing transactional data & re-seed ───────────────────────────
+    cursor.execute("DELETE FROM refunds")
+    cursor.execute("DELETE FROM chat_history")
+    cursor.execute("DELETE FROM support_cases")
+    cursor.execute("DELETE FROM orders")
+    cursor.execute("DELETE FROM users")
 
-    # Seed Staff user account
-    cursor.execute(
-        "INSERT OR REPLACE INTO users (username, password, role) VALUES ('staff', 'staff123', 'staff')"
+    # Seed users
+    cursor.executemany(
+        "INSERT INTO users (username, password, role) VALUES (?, ?, ?)",
+        SEED_USERS
     )
 
-    # 3. Seed Orders from orders.txt
-    if ORDERS_FILE.exists():
-        with open(ORDERS_FILE, newline="") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                username = row["username"].strip()
-                order_id = row["order_id"].strip()
-                status = row["status"].strip()
-                expected_arrival = row["expected_arrival"].strip()
-                cursor.execute(
-                    "INSERT OR REPLACE INTO orders (order_id, username, status, expected_arrival) VALUES (?, ?, ?, ?)",
-                    (order_id, username, status, expected_arrival)
-                )
-
-    # 4. Seed Refunds from refunds.txt
-    if REFUNDS_FILE.exists():
-        with open(REFUNDS_FILE, newline="") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                if not row or not row.get("refund_id"):
-                    continue
-                refund_id = row["refund_id"].strip()
-                username = row["username"].strip()
-                order_id = row["order_id"].strip()
-                reason = row["reason"].strip()
-                status = row["status"].strip()
-                requested_at = row["requested_at"].strip()
-                cursor.execute(
-                    "INSERT OR REPLACE INTO refunds (refund_id, username, order_id, reason, status, requested_at) VALUES (?, ?, ?, ?, ?, ?)",
-                    (refund_id, username, order_id, reason, status, requested_at)
-                )
+    # Seed orders
+    cursor.executemany(
+        "INSERT INTO orders (order_id, username, status, expected_arrival) VALUES (?, ?, ?, ?)",
+        SEED_ORDERS
+    )
 
     conn.commit()
     conn.close()
-    print("Database initialization and migration completed successfully.")
+    print("Database initialization and seed completed successfully.")
+
 
 if __name__ == "__main__":
     init_db()
-
