@@ -68,32 +68,34 @@ def build_main_agent(username: str):
         )
     )
 
-def authenticate_user(users_file: str = "../database/credentials.txt"):
-    """Returns the logged-in username on success, or None on failure."""
-    credentials = {}
-    try:
-        with open(users_file, newline="") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                credentials[row["username"].strip()] = row["password"].strip()
-    except FileNotFoundError:
-        print(f"Error: '{users_file}' not found.")
-        return None
+from database.db import get_connection
 
+def authenticate_user():
+    """Returns the logged-in username on success, or None on failure."""
     max_attempts = 3
     for attempt in range(1, max_attempts + 1):
         print(f"\n--- Login ({attempt}/{max_attempts}) ---")
         username = input("Username: ").strip()
         password = input("Password: ").strip()
 
-        if credentials.get(username) == password:
-            print(f"\nWelcome, {username}!")
-            return username
-        else:
-            print("Invalid username or password.")
+        try:
+            conn = get_connection()
+            cursor = conn.cursor()
+            cursor.execute("SELECT password FROM users WHERE LOWER(username) = LOWER(?)", (username,))
+            row = cursor.fetchone()
+            conn.close()
+
+            if row and row["password"] == password:
+                print(f"\nWelcome, {username}!")
+                return username
+            else:
+                print("Invalid username or password.")
+        except Exception as e:
+            print(f"Database error during authentication: {e}")
 
     print("Too many failed attempts. Exiting.")
     return None
+
 
 def chat_loop():
     print("\nHello! I'm your customer service assistant. Here's what I can help you with:")

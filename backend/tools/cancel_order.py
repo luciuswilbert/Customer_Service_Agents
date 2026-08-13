@@ -1,27 +1,13 @@
-import csv
+import sys
 from pathlib import Path
 from langchain.tools import tool
 
+# Ensure backend root is in sys.path
+backend_root = Path(__file__).resolve().parent.parent
+if str(backend_root) not in sys.path:
+    sys.path.append(str(backend_root))
 
-ORDERS_FILE = Path(__file__).resolve().parent.parent / "database" / "orders.txt"
-
-
-def _load_orders(filepath: Path) -> list[dict]:
-    """Load all orders from the CSV file."""
-    try:
-        with open(filepath, newline="") as f:
-            reader = csv.DictReader(f)
-            return [row for row in reader]
-    except FileNotFoundError:
-        return []
-
-
-def _save_orders(filepath: Path, orders: list[dict], fieldnames: list[str]) -> None:
-    """Write all orders back to the CSV file."""
-    with open(filepath, "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(orders)
+from database.db import get_connection
 
 
 @tool
@@ -31,42 +17,61 @@ def cancel_order(order_id: str, username: str) -> str:
     An order can only be cancelled if its status is 'packaged'.
     Orders that have already been shipped cannot be cancelled.
     """
-    orders = _load_orders(ORDERS_FILE)
+    order_id_clean = order_id.strip()
+    normalized_id = order_id_clean.lstrip("0") or "0"
 
-    if not orders:
-        return "Error: Could not load orders database. File not found."
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM orders")
+        rows = cursor.fetchall()
+    except Exception as e:
+        return f"Error connecting to database: {e}"
 
-    order_id_clean = order_id.strip().lstrip("0")
-    fieldnames = list(orders[0].keys()) if orders else []
+    target_order = None
+    for row in rows:
+        db_id = row["order_id"].strip()
+        if db_id.lstrip("0") == normalized_id or db_id == order_id_clean:
+            target_order = row
+            break
 
-    for order in orders:
-        if order["order_id"].strip().lstrip("0") == order_id_clean:
-            owner = order["username"].strip()
+    if not target_order:
+        conn.close()
+        return f"No order found with ID: {order_id}."
 
-            # Ownership check
-            if owner.lower() != username.strip().lower():
-                return f"You do not have an order with ID: {order_id}."
+    owner = target_order["username"].strip()
+    actual_order_id = target_order["order_id"].strip()
 
-            status = order["status"].strip().lower()
+    # Ownership check
+    if owner.lower() != username.strip().lower():
+        conn.close()
+        return f"You do not have an order with ID: {order_id}."
 
-            # Status checks
-            if status == "cancelled":
-                return f"Order ID {order['order_id'].strip()} has already been cancelled."
+    status = target_order["status"].strip().lower()
 
-            if status == "shipped":
-                return (
-                    f"Order ID {order['order_id'].strip()} cannot be cancelled because it has already been shipped."
-                )
+    # Status checks
+    if status == "cancelled":
+        conn.close()
+        return f"Order ID {actual_order_id} has already been cancelled."
 
-            if status != "packaged":
-                return (
-                    f"Order ID {order['order_id'].strip()} cannot be cancelled. "
-                    f"Current status is '{status}'. Only packaged orders can be cancelled."
-                )
+    if status == "shipped":
+        conn.close()
+        return f"Order ID {actual_order_id} cannot be cancelled because it has already been shipped."
 
-            # Status is 'packaged' — proceed with cancellation
-            order["status"] = "cancelled"
-            _save_orders(ORDERS_FILE, orders, fieldnames)
-            return f"Order ID {order['order_id'].strip()} has been successfully cancelled."
+    if status != "packaged":
+        conn.close()
+        return (
+            f"Order ID {actual_order_id} cannot be cancelled. "
+            f"Current status is '{status}'. Only packaged orders can be cancelled."
+        )
 
-    return f"No order found with ID: {order_id}."
+    # Status is 'packaged' — proceed with cancellation
+    try:
+        cursor.execute("UPDATE orders SET status = 'cancelled' WHERE order_id = ?", (actual_order_id,))
+        conn.commit()
+        conn.close()
+        return f"Order ID {actual_order_id} has been successfully cancelled."
+    except Exception as e:
+        conn.close()
+        return f"Error updating order status: {e}"
+
