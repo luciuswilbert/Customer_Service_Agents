@@ -2,6 +2,10 @@
 
 An autonomous, dual-sided Agentic AI system built with **LangChain**, **LangGraph**, **FastAPI**, **SQLite**, and **React + Vite**. It features an end-user **Customer Support Agent** for order tracking, cancellations, refund requests, and human escalation, alongside a back-office **Staff AI Co-Pilot Agent** for natural-language decision execution.
 
+**Stack:** LangChain + LangGraph agents (OpenAI GPT-4o) · FastAPI · SQLite · React + Vite · Pytest
+
+> Part of my portfolio: **[luciuswilbert.github.io](https://luciuswilbert.github.io/)**
+
 ---
 
 ## 🌟 Core System Features
